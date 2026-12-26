@@ -19,13 +19,26 @@ def orders():
     return [tuple(names[(i+j) % 4] for j in (0, 1, 3, 2)) for i in range(4)]
 
 
-def run():
-    rng = random.Random(1701)
+def plan(seed=1701):
+    """Precompute trial order so reversing placements preserves each local schedule."""
+    rng = random.Random(seed)
+    blocks = []
+    for cpus in rng.sample(PATTERNS, len(PATTERNS)):
+        schedule = {case: rng.sample(orders(), 4) for case in CASES}
+        trials = [(i+1, n, d, schedule[n, d][i])
+                  for i in range(4) for n, d in rng.sample(CASES, len(CASES))]
+        blocks.append((cpus, trials))
+    return blocks
+
+
+def run(path="signal_matrix.csv", blocks=None):
+    if blocks is None:
+        blocks = plan()
     policy = Policy.load("calibration.csv")
     inputs = {n: frontier(n.bit_length()-1) for n, _ in CASES}
     engines = {}
     with WorkSharingInference(policy, reuse_ms=1000) as base, open(
-            "signal_matrix.csv", "w", newline="") as out:
+            path, "w", newline="") as out:
         for mode, (gap, quota) in SIGNALS.items():
             controller = ChunkFeedback(use_gap=gap, use_quota=quota)
             engine = WorkSharingInference(policy, reuse_ms=1000, feedback_chunks=controller)
@@ -38,21 +51,19 @@ def run():
                   "finish_ms gap_ms hits max_error widths pressure selected decision dispatch_ms limited")
         writer = csv.DictWriter(out, fields.split(), extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
-        for cpus in rng.sample(PATTERNS, len(PATTERNS)):
+        for cpus, trials in blocks:
             label = "cpu"+"".join(map(str, cpus)) if cpus else "idle"
-            schedule = {case: rng.sample(orders(), 4) for case in CASES}
             with load(cpus):
-                for i in range(4):
-                    for n, d in rng.sample(CASES, len(CASES)):
-                        for pos, mode in enumerate(schedule[n, d][i], 1):
-                            engine = engines[mode]
-                            stats = record(engine, inputs[n], d, refs[n, d])
-                            stats.update(engine.chunk_report)
-                            for index, field in enumerate(("widths", "pressure")):
-                                stats[field] = "|".join(" ".join(str(pair[index]) for pair in seq)
-                                                        for seq in engine.claims)
-                            writer.writerow(dict(load=label, trial=i+1, nodes=n, steps=d,
-                                                 position=pos, mode=mode, **stats))
+                for trial, n, d, names in trials:
+                    for pos, mode in enumerate(names, 1):
+                        engine = engines[mode]
+                        stats = record(engine, inputs[n], d, refs[n, d])
+                        stats.update(engine.chunk_report)
+                        for index, field in enumerate(("widths", "pressure")):
+                            stats[field] = "|".join(" ".join(str(pair[index]) for pair in seq)
+                                                    for seq in engine.claims)
+                        writer.writerow(dict(load=label, trial=trial, nodes=n, steps=d,
+                                             position=pos, mode=mode, **stats))
             out.flush()
             print(label, flush=True)
 

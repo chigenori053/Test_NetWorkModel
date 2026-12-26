@@ -60,6 +60,7 @@ def analyze(path="signal_matrix"):
                 output.append(dict(old=old, new=new, **summary(pairs, label, scope, old, new)))
     write(path+"_summary", output)
     print(len(rows), "max error", max(float(r["max_error"]) for r in rows))
+    return groups
 
 
 if __name__ == "__main__":
