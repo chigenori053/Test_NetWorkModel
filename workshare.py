@@ -131,7 +131,8 @@ class WorkSharingInference(ThreadedInference):
             selected, decision = self.chunk_controller.choose(key, initial)
             guided = selected != "fixed"
             minimum = BATCH if selected == "three" else 32
-            before = throttle_count()
+            collect = self.chunk_controller.collect_quota
+            before = throttle_count() if collect else None
             begin = perf_counter_ns()
         inputs, outputs, cursor = self.worker_state
         np.frombuffer(inputs, dtype=np.int64, count=n)[:] = ids
@@ -156,7 +157,7 @@ class WorkSharingInference(ThreadedInference):
         result = np.frombuffer(outputs, dtype=np.float32, count=n).copy()
         if self.chunk_controller is not None:
             ms = (perf_counter_ns() - begin) / 1e6
-            after = throttle_count()
+            after = throttle_count() if collect else None
             limited = None if before is None or after is None or after < before else after > before
             gap = (max(ends) - min(ends)) / 1e6
             self.chunk_controller.observe(key, selected, ms, gap, limited)

@@ -17,7 +17,10 @@ def throttle_count():
 
 
 class ChunkFeedback:
-    def __init__(self, *, use_gap=True, use_quota=True):
+    def __init__(self, *, use_gap=True, use_quota=True, collect_quota=True):
+        if use_quota and not collect_quota:
+            raise ValueError("Quota feedback requires quota collection")
+        self.collect_quota = collect_quota
         self.use_gap = use_gap
         self.use_quota = use_quota
         self.history = OrderedDict()
