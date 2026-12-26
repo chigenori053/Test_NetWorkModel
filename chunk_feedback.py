@@ -17,7 +17,9 @@ def throttle_count():
 
 
 class ChunkFeedback:
-    def __init__(self):
+    def __init__(self, *, use_gap=True, use_quota=True):
+        self.use_gap = use_gap
+        self.use_quota = use_quota
         self.history = OrderedDict()
 
     def choose(self, key, initial):
@@ -57,4 +59,9 @@ class ChunkFeedback:
                 self.history.popitem(last=False)
             self.history[key] = deque(maxlen=16)
         self.history.move_to_end(key)
+        # Mask at ingestion so quota affects neither penalties nor similarity weights.
+        if not self.use_gap:
+            gap = 0
+        if not self.use_quota:
+            limited = None
         self.history[key].append((mode, ms, gap, limited))

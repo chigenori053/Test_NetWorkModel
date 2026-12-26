@@ -1322,3 +1322,67 @@ python -m unittest -q
   制限情報を除くと 56 回で判断が変わった。各指標単独での短縮効果は未測定。
 - 全 6,400 回で参照スコアとの最大絶対誤差は 0、最上位 ID も一致。
   既定の 128 固定を維持し、履歴方式は任意指定とした。
+
+## V17（仮） 終了時刻差と CPU 制限情報の個別検証
+
+版番号は便宜上、上から数えた第13節の動的分配を V13、第14節の3方式比較を
+V14、第15節の入力による切り替えを V15、第16節の履歴制御を V16 とする。
+既存の Git タグではない。次のコマンドで保存済みの試行を再集計できる。
+
+```sh
+python chunk_summary.py
+python three_summary.py
+python switch_summary.py
+python online_summary.py
+```
+
+### 実装と測定方法
+
+[履歴制御器](chunk_feedback.py) に渡す観測値を選べるようにした。
+たとえば次の設定では分配時間と終了時刻差から選び、CPU 制限による加算と
+観測の重み変更をともに無効にする。制御器は履歴を持つため、エンジンごとに作る。
+
+```python
+from adaptive import Policy
+from chunk_feedback import ChunkFeedback
+from workshare import WorkSharingInference
+
+policy = Policy.load("calibration.csv")
+controller = ChunkFeedback(use_gap=True, use_quota=False)
+with WorkSharingInference(policy, feedback_chunks=controller) as engine:
+    scores, count = engine.run(ids, steps=1)  # ids は入力 ID の NumPy 配列
+```
+
+指定なしは従来の固定分配、`feedback_chunks=True` は従来の両指標あり。
+測定条件をそろえるため、指標を使わない場合も取得と記録は行う。
+この実験で比較するのは分配方式の選択への影響であり、取得コストは削減していない。
+
+```sh
+python signal_bench.py
+python signal_summary.py
+python -m unittest -q
+```
+
+[測定](signal_bench.py) は CPU 0〜4 の全32負荷配置で前節の4入力を使用。
+各入力で4方式を各4回実行し、各方式の出現順位と隣接する順序対を均等にした。
+同じワーカープールを使い、方式ごとに独立した履歴を配置間で持ち越す。
+[検証](signal_summary.py) では元の制御器に方式別の観測値を与えて判断を再現し、
+試行の過不足、実行順、分配数、終了時刻も確認する。
+[全試行](signal_matrix.csv)・[配置別および全体の比較](signal_matrix_summary.csv)
+
+### 重量入力の結果
+
+各方式384回。短縮率は分配時間だけで選ぶ方式に対する合計経過時間の変化。
+95% 区間は負荷配置を単位に対応を保って10,000回再標本化した参考値。
+
+| 選択に使う情報 | 合計秒 | 短縮率 | 95% 区間 |
+|---|---:|---:|---:|
+| 分配時間のみ（time） | 12.377 | 基準 | — |
+| ＋終了時刻差（gap） | 12.329 | +0.39% | −2.67〜+3.13% |
+| ＋CPU 制限（quota） | 12.135 | +1.96% | −2.16〜+6.16% |
+| ＋両方（full） | 12.304 | +0.59% | −3.33〜+4.41% |
+
+軽量を含む2,048回で最大絶対誤差は0、最上位 ID も一致した。重量1,536回の
+選択と判断理由をすべて再現できた。CPU 制限だけを加えた場合の合計が最短だったが、
+どの比較でも区間はゼロを含む。負荷配置の順序は1通りで、配置をまたぐ履歴の
+依存性も区間には反映されないため、既定の設定は変更しない。

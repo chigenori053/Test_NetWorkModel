@@ -91,7 +91,10 @@ class WorkSharingInference(ThreadedInference):
             raise ValueError("min_chunk must be 32 or 128")
         if sum(map(bool, (auto_chunks, adaptive_chunks, feedback_chunks))) > 1:
             raise ValueError("Choose only one chunk scheduling mode")
-        self.chunk_controller = ChunkFeedback() if feedback_chunks else None
+        if isinstance(feedback_chunks, ChunkFeedback):
+            self.chunk_controller = feedback_chunks
+        else:
+            self.chunk_controller = ChunkFeedback() if feedback_chunks else None
         self.chunk_report = {}
         self.auto_chunks = auto_chunks
         self.min_chunk = BATCH if auto_chunks else min_chunk
